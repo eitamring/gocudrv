@@ -1,10 +1,8 @@
 name: ci
 
 on:
-  push:
-    branches: [main]
   pull_request:
-    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -15,6 +13,7 @@ concurrency:
 
 jobs:
   test:
+    if: github.event.pull_request.draft == false
     name: test
     runs-on: ubuntu-latest
     steps:
@@ -61,6 +60,7 @@ jobs:
           path: coverage.out
 
   lint:
+    if: github.event.pull_request.draft == false
     name: lint
     runs-on: ubuntu-latest
     steps:
@@ -80,6 +80,7 @@ jobs:
           only-new-issues: true
 
   vulncheck:
+    if: github.event.pull_request.draft == false
     name: vulncheck
     runs-on: ubuntu-latest
     steps:
