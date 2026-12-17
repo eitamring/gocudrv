@@ -4,8 +4,10 @@ package cuda
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"os"
+	"regexp"
 )
 
 // preflight probes the CUDA driver once at TestMain time. When the driver
@@ -24,6 +26,14 @@ func preflight() bool {
 			errors.Is(err, ErrSystemNotReady) ||
 			errors.Is(err, ErrNoDevice) ||
 			errors.Is(err, ErrDeviceUnavailable) {
+			// A run that selects the Flux gate requires a usable driver.
+			flag.Parse()
+			if pattern := flag.Lookup("test.run").Value.String(); pattern != "" {
+				if matches, _ := regexp.MatchString(pattern, "TestFluxPTX"); matches {
+					fmt.Fprintf(os.Stderr, "TestFluxPTX: CUDA driver unusable: %v\n", err)
+					os.Exit(1)
+				}
+			}
 			fmt.Fprintf(os.Stderr, "cuda: skipping all tests, driver unusable: %v\n", err)
 			return false
 		}
