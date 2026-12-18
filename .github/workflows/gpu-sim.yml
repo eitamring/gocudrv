@@ -1,0 +1,81 @@
+name: CUDA integration tests (simulated H100, informational)
+
+# Optional, informational check, run only when asked: add the `simulator-needed` label
+# to a pull request that is ready for review (or start it by hand with workflow_dispatch).
+# It does not run on every pull request and on drafts it does not run at all.
+#
+# The hosted runners have no GPU, so this runs the `cuda_integration` tests (which ci.yml
+# only vets) on a simulated NVIDIA H100 (https://github.com/pantheongpu/pantheonsim). A
+# simulator cannot reproduce hardware-specific behavior or timing, so a result here is not
+# a result on real hardware: it complements testing on real GPUs and does not replace it.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  cuda-sim:
+    name: "Simulated H100, informational, not real hardware: Go integration tests"
+    # Only for the label that asks for it, and not on a draft. Adding any other label starts
+    # this workflow too; the job is skipped then, and because the concurrency group is on the
+    # job, a skipped job never cancels a simulator run that is already going.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.label.name == 'simulator-needed' && !github.event.pull_request.draft)
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # The package is pure Go (no cgo, and nothing here is compiled with nvcc): purego
+      # loads libcuda at run time, and `vgpu run` puts the simulator's libcuda in front of
+      # the loader path. The action still installs a CUDA toolkit (Ubuntu's, CUDA 12.0 on
+      # 24.04), because the simulator's CUDA libraries are built against the toolkit that is
+      # there; this package does not use it.
+      #
+      # The simulator is pinned by commit. Bumping this commit changes what the simulator
+      # does, so it needs a maintainer's review; do not let a bot or a routine update move it.
+      - name: Set up the simulated GPU
+        uses: pantheongpu/setup-pantheonsim@ca87fe3143b29166822b923d6050945c5179408c # v0.1.5
+        with:
+          gpu: nvidia/h100
+
+      # Four tests are skipped:
+      # - TestRealBlockedSynchronizeLeavesCommandsAndSetupFree and
+      #   TestRealBlockedStreamWaitLeavesOtherWaitFree enqueue a host function
+      #   that blocks until the test releases it, and then check that another
+      #   goroutine can still synchronize. The simulator runs host functions
+      #   inline in the launching call (pantheonsim#487), so the launch itself
+      #   never returns and the test hangs.
+      # - TestRealModuleJITLog expects a non-empty CU_JIT_ERROR_LOG_BUFFER after
+      #   cuModuleLoadDataEx fails on malformed PTX. The simulator rejects the
+      #   module but leaves the log buffer empty.
+      # - TestRealLinkerBadPTX expects cuLinkAddData or cuLinkComplete to reject
+      #   malformed PTX. The simulator's linker accepts it.
+      - name: Run cuda_integration tests
+        run: |
+          vgpu run go test -tags cuda_integration -count=1 -v ./cuda/... ./cudasys/... \
+            -skip '^(TestRealBlockedSynchronizeLeavesCommandsAndSetupFree|TestRealBlockedStreamWaitLeavesOtherWaitFree|TestRealModuleJITLog|TestRealLinkerBadPTX)$'
+
+      - name: Run examples
+        run: |
+          go build -o "$RUNNER_TEMP/examples/" ./examples/device-info ./examples/event-pipeline ./examples/vector-add
+          for e in device-info event-pipeline vector-add; do
+            echo "== $e"
+            vgpu run "$RUNNER_TEMP/examples/$e"
+          done
