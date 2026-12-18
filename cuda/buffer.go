@@ -358,8 +358,11 @@ func (b *Buffer[T]) CopyFromHostAsync(ctx context.Context, stream *Stream, src P
 // different stream, or from the null (legacy default) stream, requires an
 // explicit stream.Synchronize (or an event wait) first; gocudrv's own streams
 // are CU_STREAM_NON_BLOCKING and therefore do NOT implicitly order against
-// the null stream. src must not be read, mutated, or closed, and b and
-// stream must not be closed, until that ordering is established.
+// the null stream.
+//
+// Before reading, mutating, or closing src, the caller must confirm completion
+// on the host by synchronizing stream or an event recorded on it after the
+// copy. Keep b and stream open until then.
 //
 // Validation matches CopyFromAt and CopyToDeviceAtAsync, and runs before any
 // CUDA call: ErrInvalidLength for a non-positive n or a negative offset,

@@ -44,8 +44,8 @@ func TestRealCopyFromHostRangeAsync(t *testing.T) {
 	bg := context.Background()
 	// Zero every slot first so an untouched region reads back as 0, not
 	// whatever device memory happened to hold.
-	if err := slots.Zero(bg); err != nil {
-		t.Fatalf("Zero: %v", err)
+	if err := slots.ZeroAsync(bg, stream); err != nil {
+		t.Fatalf("ZeroAsync: %v", err)
 	}
 
 	requirePinnedAsync(t, "CopyFromHostRangeAsync",
